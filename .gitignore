@@ -1,0 +1,9 @@
+data/
+rahasia/
+rilis/
+node_modules/
+desktop/hasil/
+.env
+ts-state/
+login-tailscale.txt
+Thumbs.db

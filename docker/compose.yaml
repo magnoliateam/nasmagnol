@@ -1,0 +1,29 @@
+services:
+  akses-nas:
+    image: node:22-alpine
+    container_name: akses-nas
+    working_dir: /app
+    command: ["node", "server.js"]
+    ports:
+      - "4328:4328"
+    volumes:
+      - "/volume1/homes/TimACRE_AMARK/akses nas:/app"
+      - "/volume1/Akademi Creator:/nas/creator"
+      - "/volume1/Akademi Marketer:/nas/marketer"
+      - "/volume1/homes/TimACRE_AMARK:/nas/tim"
+    environment:
+      - TZ=Asia/Jakarta
+    restart: unless-stopped
+
+  # Alamat HTTPS publik lewat Tailscale Funnel. Pertama kali jalan, link login ditulis ke login-tailscale.txt.
+  tailscale:
+    image: tailscale/tailscale:latest
+    container_name: akses-nas-ts
+    network_mode: host
+    entrypoint: ["/bin/sh", "/config/mulai.sh"]
+    volumes:
+      - "./:/config"
+      - "./ts-state:/var/lib/tailscale"
+    depends_on:
+      - akses-nas
+    restart: unless-stopped

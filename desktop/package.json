@@ -1,0 +1,10 @@
+{
+  "name": "akses-nas-desktop", "productName": "Akses NAS", "version": "1.0.0", "private": true, "description": "Akses NAS untuk desktop", "author": "Magnolia Team", "main": "main.js",
+  "scripts": { "start": "electron .", "win": "electron-builder --win --x64 --publish never", "mac": "electron-builder --mac --arm64 --x64 --publish never" },
+  "devDependencies": { "electron": "45.8.2", "electron-builder": "^26.0.0" },
+  "build": {
+    "appId": "id.magnoliateam.aksesnas", "files": ["main.js", "putus.html"], "directories": { "buildResources": "ikon", "output": "hasil" },
+    "win": { "target": "nsis", "icon": "ikon/icon.png", "artifactName": "Akses-NAS-Windows.exe" }, "nsis": { "oneClick": true, "perMachine": false },
+    "mac": { "target": "dmg", "icon": "ikon/icon.png", "identity": "-", "hardenedRuntime": false, "category": "public.app-category.productivity" }, "dmg": { "artifactName": "Akses-NAS-Mac-${arch}.dmg" }
+  }
+}

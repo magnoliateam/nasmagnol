@@ -1,0 +1,27 @@
+name: Aplikasi Mac
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+jobs:
+  mac:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci && npm run mac
+        working-directory: desktop
+      - name: Cek tanda tangan dan coba nyalakan
+        working-directory: desktop/hasil
+        run: |
+          codesign --verify --deep --strict "mac-arm64/Akses NAS.app"
+          codesign --verify --deep --strict "mac/Akses NAS.app"
+          "mac-arm64/Akses NAS.app/Contents/MacOS/Akses NAS" & P=$!
+          sleep 8; kill -0 $P; kill $P
+          mv Akses-NAS-Mac-arm64.dmg Akses-NAS-Mac-AppleSilicon.dmg
+          mv Akses-NAS-Mac-x64.dmg Akses-NAS-Mac-Intel.dmg
+      - run: gh release create "$GITHUB_REF_NAME" desktop/hasil/*.dmg --title "Akses NAS $GITHUB_REF_NAME"
+        env: { GH_TOKEN: "${{ github.token }}" }
