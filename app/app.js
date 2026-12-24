@@ -1,4 +1,7 @@
 'use strict';
+// Tambalan buat WebView/browser lama
+if (!Element.prototype.replaceChildren) Element.prototype.replaceChildren = function (...n) { while (this.lastChild) this.lastChild.remove(); this.append(...n); };
+if (!Array.prototype.at) Object.defineProperty(Array.prototype, 'at', { configurable: true, writable: true, value(i) { return this[i < 0 ? this.length + i : i]; } });
 const $ = (s, d = document) => d.querySelector(s), akar = $('#akar');
 // Semua teks masuk lewat textContent, jadi nama file aneh tidak bisa jadi HTML.
 function h(tag, at = {}, ...anak) { const e = document.createElement(tag); for (const [k, v] of Object.entries(at)) { if (v == null || v === false) continue; if (k.startsWith('on')) e.addEventListener(k.slice(2), v); else if (k === 'class') e.className = v; else if (k in e && typeof v !== 'string') e[k] = v; else e.setAttribute(k, v === true ? '' : v); } e.append(...anak.flat(9).filter(x => x != null && x !== false)); return e; }
