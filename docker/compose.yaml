@@ -9,7 +9,7 @@ services:
     volumes:
       - "/volume1/homes/TimACRE_AMARK/akses nas:/app"
       - "/volume1/Akademi Creator:/nas/creator"
-      - "/volume1/Akademi Marketer:/nas/marketer"
+      - "/volume2/Akademi Marketer:/nas/marketer"
       - "/volume1/homes/TimACRE_AMARK:/nas/tim"
     environment:
       - TZ=Asia/Jakarta
