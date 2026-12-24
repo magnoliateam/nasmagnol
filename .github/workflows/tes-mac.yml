@@ -1,0 +1,24 @@
+# Menguji ZIP Mac dari rilis linux-v1.0.0 di Mac asli.
+name: Tes aplikasi Mac
+on:
+  push:
+    tags: ["tes-mac-*"]
+permissions:
+  contents: read
+jobs:
+  tes:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { mesin: macos-15, berkas: AppleSilicon }
+          - { mesin: macos-15-intel, berkas: Intel }
+    runs-on: ${{ matrix.mesin }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - run: curl -fsSL -o a.zip "https://github.com/${{ github.repository }}/releases/download/linux-v1.0.0/Akses-NAS-Mac-${{ matrix.berkas }}.zip" && ditto -xk a.zip .
+      - name: Tanda tangan sah
+        run: codesign --verify --deep --strict --verbose=2 "Akses NAS.app"
+      - name: Aplikasi terbuka dan menampilkan login
+        run: npm i --no-save playwright-core@1.66.1 && node tes/mac.js "$PWD/Akses NAS.app/Contents/MacOS/Akses NAS"
