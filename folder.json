@@ -1,8 +1,8 @@
 {
   "alamat": "https://aksesnas.tail7d0759.ts.net",
   "folder": [
-    { "nama": "Akademi Creator", "jalur": "/nas/creator" },
-    { "nama": "Akademi Marketer", "jalur": "/nas/marketer" },
-    { "nama": "Tim ACRE AMARK", "jalur": "/nas/tim", "tutup": ["akses nas", "rahasia", "data", "cookies", "akses.txt"] }
+    {"nama":"Akademi Creator","jalur":"/nas/creator","share":"Akademi Creator"},
+    {"nama":"Akademi Marketer","jalur":"/nas/marketer","share":"Akademi Marketer"},
+    {"nama":"Tim ACRE AMARK","jalur":"/nas/tim","tutup":["akses nas","rahasia","data","cookies","akses.txt"],"share":"homes","sub":"TimACRE_AMARK"}
   ]
 }

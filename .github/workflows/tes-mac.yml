@@ -1,4 +1,4 @@
-# Menguji ZIP Mac dari rilis linux-v1.0.0 di Mac asli.
+# Menguji ZIP Mac dari rilis linux-v1.2.0 di Mac asli.
 name: Tes aplikasi Mac
 on:
   push:
@@ -17,7 +17,7 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
-      - run: curl -fsSL -o a.zip "https://github.com/${{ github.repository }}/releases/download/linux-v1.0.0/Akses-NAS-Mac-${{ matrix.berkas }}.zip" && ditto -xk a.zip .
+      - run: curl -fsSL -o a.zip "https://github.com/${{ github.repository }}/releases/download/linux-v1.2.0/Akses-NAS-Mac-${{ matrix.berkas }}.zip" && ditto -xk a.zip .
       - name: Tanda tangan sah
         run: codesign --verify --deep --strict --verbose=2 "Akses NAS.app"
       - name: Aplikasi terbuka dan menampilkan login

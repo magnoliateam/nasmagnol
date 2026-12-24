@@ -2,7 +2,8 @@
 const http = require('http'), fs = require('fs'), fsp = fs.promises, path = require('path'), crypto = require('crypto');
 const { promisify } = require('util'), { spawnSync } = require('child_process'), { pipeline } = require('stream/promises'), { Readable } = require('stream');
 const { DatabaseSync } = require('node:sqlite');
-const { kirim } = require('./email.js'), { zip } = require('./zip.js');
+const { kirim } = require('./email.js'), { zip } = require('./zip.js'), media = require('./media.js');
+media.mulai();
 
 const PORT = +process.env.PORT || 4328, APP = path.join(__dirname, 'app'), DATA = process.env.AKSES_DATA || path.join(__dirname, 'data');
 const ATUR = JSON.parse(fs.readFileSync(process.env.AKSES_FOLDER || path.join(__dirname, 'folder.json'), 'utf8'));
@@ -195,6 +196,9 @@ const API = {
     const x = jalur(a, q.get('p')); if (!fs.statSync(x.abs).isDirectory()) throw new Tolak(400, 'Itu bukan folder.');
     return { p: x.p, mode: hak(a, x.p), isi: await isiFolder(a, x) };
   },
+  // Buat aplikasi desktop: di mana file ini di share jaringan (dipakai kalau drive NAS sudah terpasang di komputer itu).
+  async 'GET /api/lokal'(r, s, b, a, q) { const x = jalur(a, q.get('p')), st = await fsp.stat(x.abs), k = x.akar; return { nama: x.nama, dir: st.isDirectory(), ukuran: st.size, w: st.mtimeMs, edit: hak(a, x.p) === 'edit', share: k.share || null, jalur: k.share ? [...(k.sub ? k.sub.split('/') : []), ...x.p.split('/').slice(1)] : null }; },
+  async 'GET /api/media'(r, s, b, a, q) { const x = jalur(a, q.get('p')); if (!media.siap()) throw new Tolak(503, 'Pemutar di NAS masih disiapkan, coba sebentar lagi.'); try { return await media.info(x.abs); } catch { throw new Tolak(415, 'Isi file ini tidak dikenali.'); } },
   async 'GET /api/cari'(r, s, b, a, q) {
     const kata = (q.get('q') || '').trim().toLowerCase(); if (kata.length < 2) throw new Tolak(400, 'Ketik minimal 2 huruf.');
     batasi('c:' + a.id, 60, 1); const mulai = Date.now(), hasil = []; let penuh = true;
@@ -252,7 +256,10 @@ const API = {
   },
   async 'POST /api/unggah/selesai'(r, s, b, a) {
     const u = unggahan(a, b.id), x = jalur(a, u.tujuan, 'edit'), f = tempat(u); if (kunciUnggah.has(u.id) || fs.statSync(f).size !== u.ukuran) throw new Tolak(409, 'File belum lengkap.');
-    const n = unik(x.abs, u.nama); fs.renameSync(f, path.join(x.abs, n)); await ikutInduk(path.join(x.abs, n)); jalan('DELETE FROM unggah WHERE id=?', u.id); catat(a.email, 'upload', x.p + '/' + n); return { nama: n };
+    // timpa: simpan balik dari aplikasi desktop. Versi lama masuk Sampah; kalau file di NAS sudah diubah orang lain, disimpan sebagai salinan.
+    let bentrok = false;
+    if (b.timpa) { let l = null; try { l = jalur(a, x.p + '/' + u.nama, 'edit'); } catch (e) { if (e.kode !== 404) throw e; } if (l) { const st = fs.statSync(l.abs); if (st.isFile() && st.size === b.timpa.ukuran && Math.abs(st.mtimeMs - b.timpa.w) < 2) buang(l, a); else bentrok = true; } }
+    const n = unik(x.abs, u.nama), jadi = path.join(x.abs, n); fs.renameSync(f, jadi); await ikutInduk(jadi); jalan('DELETE FROM unggah WHERE id=?', u.id); catat(a.email, b.timpa ? 'simpan' : 'upload', x.p + '/' + n); const st = fs.statSync(jadi); return { nama: n, p: x.p + '/' + n, ukuran: st.size, w: st.mtimeMs, bentrok };
   },
   async 'POST /api/unggah/batal'(r, s, b, a) { const u = unggahan(a, b.id); fs.rmSync(tempat(u), { force: true }); jalan('DELETE FROM unggah WHERE id=?', u.id); return {}; },
 
@@ -332,16 +339,17 @@ function pantau(r, s, a, q) {
 /* ---------- server ---------- */
 const STATIS = { '/': ['index.html', 'text/html; charset=utf-8'], '/app.js': ['app.js', 'text/javascript; charset=utf-8'], '/gaya.css': ['gaya.css', 'text/css; charset=utf-8'], '/figtree.woff2': ['figtree.woff2', 'font/woff2'], '/logo.svg': ['logo.svg', 'image/svg+xml'] };
 // Aplikasi desktop: file di rilis/ boleh di-download tanpa login (isinya cuma jendela ke web ini).
-const RILIS = path.join(__dirname, 'rilis'), SOFT = { windows: ['Akses-NAS-Windows.exe'], mac: ['Akses-NAS-Mac-AppleSilicon.dmg', 'Akses-NAS-Mac-AppleSilicon.zip'], 'mac-intel': ['Akses-NAS-Mac-Intel.dmg', 'Akses-NAS-Mac-Intel.zip'] };
+const RILIS = process.env.AKSES_RILIS || path.join(__dirname, 'rilis'), SOFT = { windows: ['Akses-NAS-Windows.exe'], mac: ['Akses-NAS-Mac-AppleSilicon.zip'], 'mac-intel': ['Akses-NAS-Mac-Intel.zip'] };
 const berkasSoft = k => Object.hasOwn(SOFT, k) ? SOFT[k].find(f => fs.existsSync(path.join(RILIS, f))) : undefined;
 const software = () => Object.fromEntries(Object.keys(SOFT).flatMap(k => { const f = berkasSoft(k); return f ? [[k, fs.statSync(path.join(RILIS, f)).size]] : []; }));
 const CSP = "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; media-src 'self'; connect-src 'self'; frame-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
 const badan = async r => { if (Number(r.headers['content-length']) > 1e6) throw new Tolak(413, 'Datanya terlalu besar.'); const p = []; let n = 0; for await (const c of r) { if ((n += c.length) > 1e6) throw new Tolak(413, 'Datanya terlalu besar.'); p.push(c); } try { const b = JSON.parse(Buffer.concat(p).toString('utf8') || '{}'); if (!b || typeof b !== 'object') throw 0; return b; } catch { throw new Tolak(400, 'JSON rusak.'); } };
 const server = http.createServer(async (r, s) => {
-  const json = (k, isi) => { if (s.headersSent || r.destroyed && !r.complete) return s.destroy(); if (!r.complete) { s.setHeader('Connection', 'close'); r.resume(); } s.writeHead(k, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' }); s.end(JSON.stringify(isi)); };
+  const json = (k, isi) => { if (s.headersSent || r.destroyed && !r.complete) return s.destroy(); if (!r.complete) { if (!(Number(r.headers['content-length']) < 64e6)) s.setHeader('Connection', 'close'); r.resume(); } s.writeHead(k, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' }); s.end(JSON.stringify(isi)); };
   try {
     const u = new URL(r.url, 'http://x'), p = u.pathname, q = u.searchParams, k = `${r.method} ${p}`;
     if (STATIS[p] && (r.method === 'GET' || r.method === 'HEAD')) { const [f, t] = STATIS[p]; s.writeHead(200, { 'Content-Type': t, 'Cache-Control': f.endsWith('woff2') ? 'max-age=2592000' : 'no-cache', 'Content-Security-Policy': CSP, 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'X-Robots-Tag': 'noindex' }); return s.end(r.method === 'HEAD' ? undefined : fs.readFileSync(path.join(APP, f))); }
+    if (k === 'GET /api/versi') { let v = {}; try { v = JSON.parse(fs.readFileSync(path.join(RILIS, 'versi.json'), 'utf8')); } catch { } return json(200, v); }
     if (k === 'GET /api/software') return json(200, software());
     if (p.startsWith('/software/') && r.method === 'GET') { const sw = berkasSoft(p.slice(10)); if (!sw) throw new Tolak(404, 'Aplikasinya belum tersedia.'); const f = path.join(RILIS, sw); s.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': fs.statSync(f).size, 'Content-Disposition': `attachment; filename="${sw}"`, 'Cache-Control': 'no-cache', 'X-Content-Type-Options': 'nosniff' }); return await pipeline(fs.createReadStream(f), s).catch(() => { }); }
     if (r.method !== 'GET' && r.method !== 'HEAD' && r.headers['x-akses'] !== '1') throw new Tolak(403, 'Permintaan ditolak.'); // penahan CSRF
@@ -351,6 +359,8 @@ const server = http.createServer(async (r, s) => {
     if (k === 'PUT /api/unggah') return json(200, await terimaPotongan(r, a, q));
     if (k === 'GET /api/pantau') return pantau(r, s, a, q);
     if (p === '/buka' || p === '/unduh') return await kirimFile(r, s, a, q, p === '/unduh');
+    if (k === 'GET /putar') { const x = jalur(a, q.get('p')), t = Math.max(0, Math.min(1e6, Number(q.get('t')) || 0)); if (!media.siap() || !fs.statSync(x.abs).isFile()) throw new Tolak(503, 'Pemutar belum siap.'); s.setHeader('Content-Type', 'video/mp4'); s.setHeader('Cache-Control', 'no-store'); s.setHeader('X-Content-Type-Options', 'nosniff'); if (!media.putar(x.abs, t, s, q.get('audio') !== '1')) { s.removeHeader('Content-Type'); throw new Tolak(429, 'Pemutar lagi penuh, coba sebentar lagi.'); } return; }
+    if (k === 'GET /gambar') { const x = jalur(a, q.get('p')), st = fs.statSync(x.abs); if (!media.siap() || !st.isFile()) throw new Tolak(503, 'Pratinjau belum siap.'); let g; try { g = await media.gambar(x.abs, st.size); } catch (e) { throw e.sibuk ? new Tolak(429, 'NAS lagi sibuk, coba lagi.') : new Tolak(415, 'Gambar ini tidak bisa ditampilkan.'); } s.writeHead(200, { 'Content-Type': 'image/jpeg', 'Content-Length': g.length, 'Cache-Control': 'private, max-age=3600', 'X-Content-Type-Options': 'nosniff' }); return s.end(g); }
     if (k === 'GET /zip') return await kirimZip(r, s, a, q);
     throw new Tolak(404, 'Tidak ada.');
   } catch (e) { if (!(e instanceof Tolak) && e.code !== 'ERR_STREAM_PREMATURE_CLOSE' && e.code !== 'ECONNRESET') console.error(e); json(e instanceof Tolak ? e.kode : 500, { error: e instanceof Tolak ? e.message : 'Server lagi bermasalah.' }); }
@@ -361,5 +371,5 @@ server.listen(PORT, () => console.log(`Akses NAS jalan di port ${PORT}`));
 for (const x of ['SIGTERM', 'SIGINT']) process.on(x, () => { db.close(); process.exit(0); });
 
 // Di container: kode berubah = keluar, Docker menyalakan ulang dengan versi baru.
-const KODE = ['server.js', 'email.js', 'zip.js', 'folder.json'].map(f => path.join(__dirname, f));
+const KODE = ['server.js', 'email.js', 'zip.js', 'media.js', 'folder.json'].map(f => path.join(__dirname, f));
 if (fs.existsSync('/.dockerenv')) for (const f of KODE) fs.watchFile(f, { interval: 5000 }, () => setTimeout(() => { if (KODE.filter(x => x.endsWith('.js')).every(x => spawnSync(process.execPath, ['--check', x]).status === 0)) process.kill(process.pid, 'SIGTERM'); }, 4000));

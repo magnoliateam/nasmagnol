@@ -1,0 +1,43 @@
+# Menguji tombol Update di komputer bersih, memakai kunci sementara yang dibuat di sini.
+name: Tes update aplikasi
+on:
+  push:
+    tags: ["tes-update-*"]
+permissions:
+  contents: read
+jobs:
+  tes:
+    strategy:
+      fail-fast: false
+      matrix: { os: [windows-latest, macos-15] }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm i --no-save playwright-core@1.66.1 && cd desktop && npm ci
+      - name: Kunci sementara
+        run: |
+          node -e '
+          const c=require("crypto"),fs=require("fs"),{privateKey,publicKey}=c.generateKeyPairSync("ed25519");
+          fs.writeFileSync("k.pem",privateKey.export({type:"pkcs8",format:"pem"}));
+          const s=fs.readFileSync("desktop/perbarui.js","utf8").replace(/const KUNCI = \u0027[^\u0027]+\u0027/,()=>"const KUNCI = \u0027"+publicKey.export({type:"spki",format:"der"}).toString("base64")+"\u0027");
+          fs.writeFileSync("desktop/perbarui.js",s)'
+      - name: Bangun versi 1.2.0 (terpasang) dan 1.2.1 (update)
+        run: |
+          mkdir -p uji lama
+          cd desktop
+          for v in 1.2.0 1.2.1; do
+            npm version $v --no-git-tag-version --allow-same-version; rm -rf hasil
+            if [ "$RUNNER_OS" = Windows ]; then npx electron-builder --win --x64 --publish never; D=../uji; [ $v = 1.2.0 ] && D=../lama; cp hasil/Akses-NAS-Windows.exe $D/
+            else npx electron-builder --mac dir --arm64 --publish never; if [ $v = 1.2.0 ]; then ditto "hasil/mac-arm64/Akses NAS.app" "../lama/Akses NAS.app"; else ditto -ck --keepParent "hasil/mac-arm64/Akses NAS.app" ../uji/Akses-NAS-Mac-AppleSilicon.zip; fi; fi
+          done
+          cd .. && node rilis.js 1.2.1 uji k.pem
+      - name: Pasang versi lama, klik Update
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then
+            powershell -Command "Start-Process -Wait lama/Akses-NAS-Windows.exe -ArgumentList '/S'"
+            E=$(find "$(cygpath "$LOCALAPPDATA")/Programs" -name "Akses NAS.exe" | head -1); node tes/update.js "$(cygpath -w "$E")" uji
+          else node tes/update.js "$PWD/lama/Akses NAS.app/Contents/MacOS/Akses NAS" uji; fi
