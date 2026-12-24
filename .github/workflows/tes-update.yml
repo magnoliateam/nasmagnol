@@ -9,7 +9,7 @@ jobs:
   tes:
     strategy:
       fail-fast: false
-      matrix: { os: [windows-latest, macos-15] }
+      matrix: { os: [windows-latest, macos-15-intel] }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
     defaults: { run: { shell: bash } }
@@ -32,7 +32,7 @@ jobs:
           for v in 1.2.0 1.2.1; do
             npm version $v --no-git-tag-version --allow-same-version; rm -rf hasil
             if [ "$RUNNER_OS" = Windows ]; then npx electron-builder --win --x64 --publish never; D=../uji; [ $v = 1.2.0 ] && D=../lama; cp hasil/Akses-NAS-Windows.exe $D/
-            else npx electron-builder --mac dir --arm64 --publish never; if [ $v = 1.2.0 ]; then ditto "hasil/mac-arm64/Akses NAS.app" "../lama/Akses NAS.app"; else ditto -ck --keepParent "hasil/mac-arm64/Akses NAS.app" ../uji/Akses-NAS-Mac-AppleSilicon.zip; fi; fi
+            else npx electron-builder --mac dir --x64 --publish never; if [ $v = 1.2.0 ]; then ditto "hasil/mac/Akses NAS.app" "../lama/Akses NAS.app"; else ditto -ck --keepParent "hasil/mac/Akses NAS.app" ../uji/Akses-NAS-Mac-Intel.zip; fi; fi
           done
           cd .. && node rilis.js 1.2.1 uji k.pem
       - name: Pasang versi lama, klik Update
