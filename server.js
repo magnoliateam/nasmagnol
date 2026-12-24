@@ -115,6 +115,35 @@ async function* telusur(akar, abs, awalan) {
   }
 }
 
+/* ---------- salin (jalan di latar belakang, satu per satu) ---------- */
+const tugas = new Map(); let antrean = Promise.resolve();
+for (const k of AKAR.values()) try { const d = path.join(k.jalur, '.akses-unggah'); for (const n of fs.readdirSync(d)) if (n.startsWith('salin-')) fs.rmSync(path.join(d, n), { recursive: true, force: true }); } catch { }
+function buang(x, a) { const id = crypto.randomUUID(), jenis = fs.statSync(x.abs).isDirectory() ? 'folder' : 'file', dir = siapkan(pindahSampah(x.akar, id)); fs.renameSync(x.abs, path.join(dir, x.nama)); jalan('INSERT INTO sampah VALUES(?,?,?,?,?,?,?)', id, x.akar.nama, x.p, jenis, a.id, a.email, Date.now()); }
+function mulaiSalin(a, d, t, potong) {
+  if ([...tugas.values()].filter(j => j.akun === a.id && (j.st === 'tunggu' || j.st === 'jalan')).length >= 10) throw new Tolak(429, 'Tunggu salinan sebelumnya selesai dulu.');
+  const j = { id: crypto.randomUUID(), akun: a.id, st: 'tunggu', potong, nama: d.length === 1 ? d[0].nama : d.length + ' item', ke: t.p, total: 0, sudah: 0, kini: null }; tugas.set(j.id, j);
+  antrean = antrean.then(() => kerjakan(j, a, d.map(x => x.p), t.p, potong)).catch(e => { j.st = j.batal ? 'batal' : 'gagal'; j.err = e instanceof Tolak ? e.message : e.code === 'ENOSPC' ? 'Ruang NAS penuh.' : 'Gagal menyalin.'; if (!j.batal && !(e instanceof Tolak)) console.error('Salin:', e); }).finally(() => { j.kini = null; setTimeout(() => tugas.delete(j.id), 6e5).unref(); });
+  return { tugas: j.id };
+}
+async function kerjakan(j, a, sumber, ke, potong) {
+  const stop = () => { if (j.batal) throw new Tolak(499, 'Dibatalkan.'); }; stop(); j.st = 'jalan';
+  const t = jalur(a, ke, 'edit'), d = sumber.map(p => jalur(a, p, potong ? 'edit' : 'lihat')), rencana = [];
+  for (const x of d) { const st = await fsp.stat(x.abs), isi = []; if (st.isDirectory()) for await (const f of telusur(x.akar, x.abs, '')) { stop(); isi.push(f); if (!f.folder) j.total += f.size; } else j.total += st.size; rencana.push({ x, st, isi }); }
+  const ruang = await fsp.statfs(t.abs); if (j.total > ruang.bavail * ruang.bsize - 1e9) throw new Tolak(507, 'Ruang NAS tidak cukup.');
+  const kerja = path.join(siapkan(path.join(t.akar.jalur, '.akses-unggah')), 'salin-' + j.id); await fsp.mkdir(kerja);
+  const satuFile = async (dari, tuju, size, mtime) => { stop(); j.kini = tuju; await fsp.copyFile(dari, tuju, fs.constants.COPYFILE_FICLONE); if ((await fsp.stat(tuju)).size !== size) throw new Tolak(409, 'File berubah saat disalin, coba lagi.'); await fsp.utimes(tuju, mtime, mtime).catch(() => { }); j.kini = null; j.sudah += size; };
+  try {
+    const pemilikInduk = await fsp.stat(t.abs), punya = f => fsp.chown(f, pemilikInduk.uid, pemilikInduk.gid).catch(() => { });
+    for (const { x, st, isi } of rencana) {
+      const tuju = path.join(kerja, x.nama);
+      if (st.isDirectory()) { await fsp.mkdir(tuju); await punya(tuju); for (const f of isi) { const g = path.join(tuju, f.nama); if (f.folder) await fsp.mkdir(g); else await satuFile(f.abs, g, f.size, f.mtime); await punya(g); } } else { await satuFile(x.abs, tuju, st.size, st.mtime); await punya(tuju); }
+      stop(); fs.renameSync(tuju, path.join(t.abs, unik(t.abs, x.nama))); catat(a.email, potong ? 'pindah' : 'salin', `${x.p} → ${t.p}`);
+      if (potong) buang(x, a); // antar folder utama: aslinya masuk Sampah, jadi masih bisa dipulihkan
+    }
+    j.st = 'beres';
+  } finally { await fsp.rm(kerja, { recursive: true, force: true }); }
+}
+
 /* ---------- email ---------- */
 const smtp = () => { const v = meta('smtp'); return v ? JSON.parse(v) : null; };
 const aman = s => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -187,16 +216,21 @@ const API = {
   async 'POST /api/pindah'(r, s, b, a) {
     const t = jalur(a, b.ke, 'edit'); if (!fs.statSync(t.abs).isDirectory()) throw new Tolak(400, 'Tujuannya bukan folder.');
     const d = daftar(b.p).map(p => jalur(a, p, 'edit'));
-    for (const x of d) { if (x.puncak) throw new Tolak(400, 'Folder utama tidak bisa dipindah.'); if (x.akar !== t.akar) throw new Tolak(400, 'Pindah cuma bisa di dalam folder utama yang sama.'); if (diDalam(t.p, x.p)) throw new Tolak(400, 'Folder tidak bisa dipindah ke dalam dirinya sendiri.'); jalur(a, x.induk, 'edit'); }
+    for (const x of d) { if (x.puncak) throw new Tolak(400, 'Folder utama tidak bisa dipindah.'); if (diDalam(t.p, x.p)) throw new Tolak(400, 'Folder tidak bisa dipindah ke dalam dirinya sendiri.'); jalur(a, x.induk, 'edit'); }
+    if (d.some(x => x.akar !== t.akar)) return mulaiSalin(a, d, t, true);
     for (const x of d) if (x.induk !== t.p) { fs.renameSync(x.abs, path.join(t.abs, unik(t.abs, x.nama))); catat(a.email, 'pindah', `${x.p} → ${t.p}`); }
     return {};
   },
+  async 'POST /api/salin'(r, s, b, a) {
+    const t = jalur(a, b.ke, 'edit'); if (!fs.statSync(t.abs).isDirectory()) throw new Tolak(400, 'Tujuannya bukan folder.');
+    const d = daftar(b.p).map(p => jalur(a, p)); for (const x of d) { if (x.puncak) throw new Tolak(400, 'Folder utama tidak bisa disalin sekaligus.'); if (diDalam(t.p, x.p)) throw new Tolak(400, 'Folder tidak bisa disalin ke dalam dirinya sendiri.'); }
+    return mulaiSalin(a, d, t, false);
+  },
+  async 'GET /api/tugas'(r, s, b, a) { return { isi: [...tugas.values()].filter(j => j.akun === a.id).map(j => { let n = j.sudah; if (j.kini) try { n += fs.statSync(j.kini).size; } catch { } return { id: j.id, st: j.st, potong: j.potong, nama: j.nama, ke: j.ke, total: j.total, sudah: Math.min(n, j.total), err: j.err }; }) }; },
+  async 'POST /api/tugas/batal'(r, s, b, a) { const j = tugas.get(String(b.id)); if (!j || j.akun !== a.id) throw new Tolak(404, 'Tidak ada.'); j.batal = true; return {}; },
   async 'POST /api/hapus'(r, s, b, a) {
     const d = daftar(b.p).map(p => { const x = jalur(a, p, 'edit'); if (x.puncak) throw new Tolak(400, 'Folder utama tidak bisa dihapus.'); jalur(a, x.induk, 'edit'); return x; });
-    for (const x of d) {
-      const id = crypto.randomUUID(), jenis = fs.statSync(x.abs).isDirectory() ? 'folder' : 'file', dir = siapkan(pindahSampah(x.akar, id));
-      fs.renameSync(x.abs, path.join(dir, x.nama)); jalan('INSERT INTO sampah VALUES(?,?,?,?,?,?,?)', id, x.akar.nama, x.p, jenis, a.id, a.email, Date.now()); catat(a.email, 'hapus', x.p);
-    }
+    for (const x of d) { buang(x, a); catat(a.email, 'hapus', x.p); }
     return {};
   },
   async 'GET /api/sampah'(r, s, b, a) { return { isi: (a.pemilik ? semua('SELECT * FROM sampah ORDER BY w DESC LIMIT 1000') : semua('SELECT * FROM sampah WHERE akun=? ORDER BY w DESC LIMIT 1000', a.id)).map(x => ({ id: x.id, asal: x.asal, dir: x.jenis === 'folder', siapa: x.siapa, w: x.w })) }; },
