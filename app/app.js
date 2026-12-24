@@ -30,6 +30,7 @@ const dialogSoft = coba(async () => {
 });
 const update = coba(async () => { const r = await window.aksesDesktop.update(); if (r?.salah) throw new Error(r.salah); if (r?.terbaru) kabar('Aplikasi sudah versi terbaru'); });
 // Aplikasi terpasang: tombol Update menimpa versi lama di tempat. Versi 1.0 belum punya fitur ini, jadi perlu dipasang ulang sekali.
+const updateDulu = () => dialog('Update dulu aplikasinya', h('p', { class: 'redup' }, 'Aplikasi yang terpasang masih versi 1.0, jadi belum bisa membuka file di Premiere dan program lain. Klik Update, jalankan file-nya, dan versi lama otomatis diganti. Ini cuma perlu sekali.'), 'Update', async () => { h('a', { href: '/software/' + (/Mac/.test(navigator.userAgent) ? 'mac' : 'windows'), download: '' }).click(); });
 async function cekUpdate() {
   if (!DESKTOP) return; const lama = !window.aksesDesktop?.cekUpdate, v = lama ? {} : await window.aksesDesktop.cekUpdate().catch(() => null); if (!v || v.salah || !$('.sisi') || $('.soft')) return;
   const jalan = lama ? () => h('a', { href: '/software/' + (/Mac/.test(navigator.userAgent) ? 'mac' : 'windows'), download: '' }).click() : update;
@@ -113,7 +114,7 @@ function kartu(x) {
 }
 // Seperti Explorer/Finder: klik = pilih, klik dua kali = buka. Di layar sentuh dan lewat Enter, sekali langsung buka.
 const KURSOR = matchMedia('(hover: hover) and (pointer: fine)').matches;
-function bukaItem(x) { if (x.dir) return buka(x.p); const e = extDari(x.nama); if (PC) return bukaPc(x); if (FOTO.test(e) || FOTO_NAS.test(e) || VIDEO.test(e) || AUDIO.test(e) || TEKS.test(e) || e === 'pdf') return lihat(x); lihat(x); bukaProtokol(x); }
+function bukaItem(x) { if (x.dir) return buka(x.p); const e = extDari(x.nama); if (PC) return bukaPc(x); if (DESKTOP) return updateDulu(); if (FOTO.test(e) || FOTO_NAS.test(e) || VIDEO.test(e) || AUDIO.test(e) || TEKS.test(e) || e === 'pdf') return lihat(x); lihat(x); bukaProtokol(x); }
 function klik(e, x) {
   if (!KURSOR || !e.detail || x.puncak) return bukaItem(x); if (e.detail > 1) return;
   const urut = [...document.querySelectorAll('.kartu .buka')].map(b => b.dataset.p), a = urut.indexOf(S.jangkar), z = urut.indexOf(x.p);
@@ -159,7 +160,7 @@ const FOTO = /^(jpe?g|png|gif|webp|avif)$/, FOTO_NAS = /^(heic|heif|hif|rw2|dng|
 if (PC) PC.kabar(k => { if (k.jenis === 'maju') { let w = $('#pc'); if (!w) document.body.append(w = h('div', { id: 'pc', role: 'status' })); w.replaceChildren(h('b', {}, k.teks), h('progress', { max: k.total || 1, value: k.sudah, 'aria-label': k.teks })); } else { $('#pc')?.remove(); if (k.teks) kabar(k.teks, k.jenis === 'salah'); } });
 const bukaPc = coba(async x => { const r = await PC.buka(x.p); if (r?.salah) throw new Error(r.salah); });
 const salinPc = coba(async (p, otomatis) => { const r = await PC.salin(p, !!otomatis); if (r?.salah) throw new Error(r.salah); if (r?.nama && S.papan) S.papan.pc = r.nama; if (r?.nama) kabar(r.nama.length + ' item siap ditempel, di sini atau di folder komputer.'); });
-function bukaProtokol(x) { location.href = 'aksesnas://buka?p=' + qs(x.p); setTimeout(() => { if (document.hasFocus()) kabar('Belum terbuka? Pasang dulu aplikasinya lewat tombol Download aplikasi.'); }, 2500); }
+function bukaProtokol(x) { if (DESKTOP) return updateDulu(); location.href = 'aksesnas://buka?p=' + qs(x.p); setTimeout(() => { if (document.hasFocus()) kabar('Belum terbuka? Pasang dulu aplikasinya lewat tombol Download aplikasi.'); }, 2500); }
 function lihat(x) {
   const e = extDari(x.nama), url = '/buka?p=' + qs(x.p), media = VIDEO.test(e) || AUDIO.test(e), bisa = FOTO.test(e) || FOTO_NAS.test(e) || media || TEKS.test(e) || e === 'pdf';
   const w = h('div', { class: 'lihat' }), alat = h('div', { class: 'baris alat' });
