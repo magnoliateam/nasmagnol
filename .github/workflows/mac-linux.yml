@@ -1,0 +1,36 @@
+# Cadangan kalau antrian runner macOS lama: bangun app Mac di Linux, tanda tangan ad-hoc pakai rcodesign.
+name: Aplikasi Mac (lewat Linux)
+on:
+  push:
+    tags: ["linux-v*"]
+permissions:
+  contents: write
+jobs:
+  mac:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm ci && npx electron-builder --mac dir --arm64 --x64 --publish never
+        working-directory: desktop
+      - name: Pasang rcodesign
+        run: |
+          V=0.29.0; N=apple-codesign-$V-x86_64-unknown-linux-musl
+          curl -fsSL "https://github.com/indygreg/apple-platform-rs/releases/download/apple-codesign%2F$V/$N.tar.gz" | tar xz && sudo mv $N/rcodesign /usr/local/bin/ || cargo install apple-codesign --version $V --locked
+      - name: Tanda tangan, cek, bungkus
+        working-directory: desktop/hasil
+        run: |
+          set -e
+          for x in mac-arm64:AppleSilicon mac:Intel; do
+            D=${x%%:*}; A="$D/Akses NAS.app"
+            rcodesign sign "$A"
+            rcodesign print-signature-info "$A/Contents/MacOS/Akses NAS" | grep -iE 'flags|identifier' | head -4
+            test -f "$A/Contents/_CodeSignature/CodeResources"
+            test -L "$A/Contents/Frameworks/Electron Framework.framework/Electron Framework"
+            file "$A/Contents/MacOS/Akses NAS"
+            (cd "$D" && zip -qry "../Akses-NAS-Mac-${x##*:}.zip" "Akses NAS.app")
+          done
+      - run: gh release create "$GITHUB_REF_NAME" desktop/hasil/*.zip --title "Akses NAS $GITHUB_REF_NAME"
+        env: { GH_TOKEN: "${{ github.token }}" }
