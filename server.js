@@ -339,7 +339,7 @@ function pantau(r, s, a, q) {
 /* ---------- server ---------- */
 const STATIS = { '/': ['index.html', 'text/html; charset=utf-8'], '/app.js': ['app.js', 'text/javascript; charset=utf-8'], '/gaya.css': ['gaya.css', 'text/css; charset=utf-8'], '/figtree.woff2': ['figtree.woff2', 'font/woff2'], '/logo.svg': ['logo.svg', 'image/svg+xml'] };
 // Aplikasi desktop: file di rilis/ boleh di-download tanpa login (isinya cuma jendela ke web ini).
-const RILIS = process.env.AKSES_RILIS || path.join(__dirname, 'rilis'), SOFT = { windows: ['Akses-NAS-Windows.exe'], mac: ['Akses-NAS-Mac-AppleSilicon.zip'], 'mac-intel': ['Akses-NAS-Mac-Intel.zip'] };
+const RILIS = process.env.AKSES_RILIS || path.join(__dirname, 'rilis'), SOFT = { windows: ['Akses-NAS-Windows.exe'], android: ['Akses-NAS-Android.apk'], mac: ['Akses-NAS-Mac-AppleSilicon.zip'], 'mac-intel': ['Akses-NAS-Mac-Intel.zip'] };
 const berkasSoft = k => Object.hasOwn(SOFT, k) ? SOFT[k].find(f => fs.existsSync(path.join(RILIS, f))) : undefined;
 const software = () => Object.fromEntries(Object.keys(SOFT).flatMap(k => { const f = berkasSoft(k); return f ? [[k, fs.statSync(path.join(RILIS, f)).size]] : []; }));
 const CSP = "default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; media-src 'self'; connect-src 'self'; frame-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
@@ -349,9 +349,9 @@ const server = http.createServer(async (r, s) => {
   try {
     const u = new URL(r.url, 'http://x'), p = u.pathname, q = u.searchParams, k = `${r.method} ${p}`;
     if (STATIS[p] && (r.method === 'GET' || r.method === 'HEAD')) { const [f, t] = STATIS[p]; s.writeHead(200, { 'Content-Type': t, 'Cache-Control': f.endsWith('woff2') ? 'max-age=2592000' : 'no-cache', 'Content-Security-Policy': CSP, 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'no-referrer', 'X-Robots-Tag': 'noindex' }); return s.end(r.method === 'HEAD' ? undefined : fs.readFileSync(path.join(APP, f))); }
-    if (k === 'GET /api/versi') { let v = {}; try { v = JSON.parse(fs.readFileSync(path.join(RILIS, 'versi.json'), 'utf8')); } catch { } return json(200, v); }
+    if (k === 'GET /api/versi') { let v = {}; try { v = JSON.parse(fs.readFileSync(path.join(RILIS, 'versi.json'), 'utf8')); } catch { } try { v.android = JSON.parse(fs.readFileSync(path.join(RILIS, 'android.json'), 'utf8')); } catch { } return json(200, v); }
     if (k === 'GET /api/software') return json(200, software());
-    if (p.startsWith('/software/') && r.method === 'GET') { const sw = berkasSoft(p.slice(10)); if (!sw) throw new Tolak(404, 'Aplikasinya belum tersedia.'); const f = path.join(RILIS, sw); s.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': fs.statSync(f).size, 'Content-Disposition': `attachment; filename="${sw}"`, 'Cache-Control': 'no-cache', 'X-Content-Type-Options': 'nosniff' }); return await pipeline(fs.createReadStream(f), s).catch(() => { }); }
+    if (p.startsWith('/software/') && r.method === 'GET') { const sw = berkasSoft(p.slice(10)); if (!sw) throw new Tolak(404, 'Aplikasinya belum tersedia.'); const f = path.join(RILIS, sw); s.writeHead(200, { 'Content-Type': sw.endsWith('.apk') ? 'application/vnd.android.package-archive' : 'application/octet-stream', 'Content-Length': fs.statSync(f).size, 'Content-Disposition': `attachment; filename="${sw}"`, 'Cache-Control': 'no-cache', 'X-Content-Type-Options': 'nosniff' }); return await pipeline(fs.createReadStream(f), s).catch(() => { }); }
     if (r.method !== 'GET' && r.method !== 'HEAD' && r.headers['x-akses'] !== '1') throw new Tolak(403, 'Permintaan ditolak.'); // penahan CSRF
     if (Object.hasOwn(TERBUKA, k)) return json(200, await TERBUKA[k](r, s, await badan(r)));
     const a = siapa(r); if (!a) throw new Tolak(401, 'Masuk dulu.');
