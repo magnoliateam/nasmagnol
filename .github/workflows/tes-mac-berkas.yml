@@ -1,0 +1,27 @@
+# Buka file di program Mac dan tempel ke Finder, diuji di Mac asli. Data contoh, bukan isi NAS.
+name: Tes berkas Mac
+on:
+  push:
+    tags: ["tes-berkas-*"]
+permissions:
+  contents: read
+jobs:
+  tes:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { sumber: rilis }
+          - { sumber: kode }
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm i --no-save playwright-core@1.66.1
+      - if: matrix.sumber == 'rilis'
+        run: curl -fsSL -o a.zip "https://github.com/${{ github.repository }}/releases/download/linux-v1.2.0/Akses-NAS-Mac-AppleSilicon.zip" && ditto -xk a.zip /Applications
+      - if: matrix.sumber == 'kode'
+        run: cd desktop && npm ci && npx electron-builder --mac dir --arm64 --publish never && ditto "hasil/mac-arm64/Akses NAS.app" "/Applications/Akses NAS.app"
+      - run: node tes/mac-berkas.js "/Applications/Akses NAS.app/Contents/MacOS/Akses NAS"

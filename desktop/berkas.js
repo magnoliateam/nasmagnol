@@ -1,6 +1,6 @@
 // Buka file NAS di program bawaan komputer, simpan balik kalau diubah, dan salin file ke clipboard komputer.
 // Kalau drive NAS sudah terpasang (di rumah), file dibuka langsung dari drive tanpa download.
-const { app, session, shell, clipboard } = require('electron'), fs = require('fs'), fsp = fs.promises, path = require('path'), crypto = require('crypto'), { execFile } = require('child_process'), { promisify } = require('util'), { pipeline } = require('stream/promises'), { Readable, Transform } = require('stream');
+const { app, session, shell } = require('electron'), fs = require('fs'), fsp = fs.promises, path = require('path'), crypto = require('crypto'), { execFile } = require('child_process'), { promisify } = require('util'), { pipeline } = require('stream/promises'), { Readable, Transform } = require('stream');
 const lari = promisify(execFile), WIN = process.platform === 'win32';
 // Program/skrip tidak pernah dijalankan otomatis, cuma ditunjukkan di folder.
 const BAHAYA = /\.(exe|com|bat|cmd|ps1|psm1|vbs|vbe|js|jse|wsf|wsh|hta|msi|msp|scr|pif|cpl|lnk|url|reg|jar|chm|scf|application|appref-ms|app|command|tool|sh|zsh|bash|terminal|workflow|scpt|applescript|pkg|mpkg|dmg|iso|img|vhdx?|webloc|fileloc|inetloc|settingcontent-ms|library-ms|search-ms|py|pyw|pyz|jnlp|rdp|appinstaller|msix|xll|ade|adp|desktop)$/i;
@@ -84,7 +84,8 @@ module.exports = (ASAL, kabar) => {
     }
     const f = info.map(x => x.f);
     if (WIN) await lari('powershell.exe', ['-NoProfile', '-NonInteractive', '-Sta', '-Command', 'Set-Clipboard -LiteralPath (ConvertFrom-Json $env:AKSES_SALIN)'], { env: { ...process.env, AKSES_SALIN: JSON.stringify(f).replace(/[\u0080-\uffff]/g, c => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0')) }, windowsHide: true, timeout: 15000 });
-    else { const x = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); clipboard.writeBuffer('NSFilenamesPboardType', Buffer.from('<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd"><plist version="1.0"><array>' + f.map(y => `<string>${x(y)}</string>`).join('') + '</array></plist>')); }
+    // Finder butuh URL file asli di pasteboard, satu item per file.
+    else { const { stdout } = await lari('/usr/bin/osascript', ['-l', 'JavaScript', '-e', "ObjC.import('AppKit'); function run(a) { const p = $.NSPasteboard.generalPasteboard; p.clearContents; return p.writeObjects($(a.map(f => $.NSURL.fileURLWithPath(f)))) ? 'ok' : 'gagal'; }", ...f], { timeout: 15000 }); if (stdout.trim() !== 'ok') throw new Error('Mac menolak menyalin file ini.'); }
     kabar({ jenis: 'beres', teks: '' }); return { nama: f.map(y => path.basename(y)) };
   }
   return { buka, salin, lanjutkan, belum: async () => { for (const r of jaga.values()) if (r.jalan || await berubah(r)) return true; return false; }, DIR };
