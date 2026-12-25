@@ -5,7 +5,7 @@ const hasil = (ok, t) => { if (!ok) gagal++; console.log(`::${ok ? 'notice' : 'e
 const osa = (s, ...a) => { try { return execFileSync('/usr/bin/osascript', [...a, '-e', s], { timeout: 30000, stdio: ['ignore', 'pipe', 'pipe'] }).toString().trim(); } catch (e) { return 'ERR ' + (e.stderr?.toString() || e.message).trim(); } };
 fs.mkdirSync(T + '/f/Map', { recursive: true }); fs.mkdirSync(T + '/data');
 fs.writeFileSync(T + '/f/halo & é.txt', 'isi contoh'); fs.writeFileSync(T + '/f/Map/dalam.txt', 'dalam'); fs.writeFileSync(T + '/f/besar.mov', Buffer.alloc(6e7, 1));
-fs.writeFileSync(T + '/folder.json', JSON.stringify({ alamat: U, folder: [{ nama: 'A', jalur: T + '/f' }] })); fs.writeFileSync(T + '/data/pemilik.json', JSON.stringify({ email: 'bos@contoh.id', nama: 'Bos', garam: 'aa', hash: crypto.scryptSync('PasswordTes-123', 'aa', 64, { N: 32768, r: 8, p: 1, maxmem: 64 << 20 }).toString('hex') }));
+fs.writeFileSync(T + '/f/proyek.prproj', 'contoh'); fs.writeFileSync(T + '/folder.json', JSON.stringify({ alamat: U, folder: [{ nama: 'A', jalur: T + '/f' }] })); fs.writeFileSync(T + '/data/pemilik.json', JSON.stringify({ email: 'bos@contoh.id', nama: 'Bos', garam: 'aa', hash: crypto.scryptSync('PasswordTes-123', 'aa', 64, { N: 32768, r: 8, p: 1, maxmem: 64 << 20 }).toString('hex') }));
 const s = spawn(process.execPath, [path.join(__dirname, '..', 'server.js')], { env: { ...process.env, PORT: 4397, AKSES_DATA: T + '/data', AKSES_FOLDER: T + '/folder.json' }, stdio: 'ignore' });
 const papan = () => osa(`ObjC.import('AppKit'); const p = $.NSPasteboard.generalPasteboard; const u = ObjC.deepUnwrap(p.types); const a = p.readObjectsForClassesOptions($([$.NSURL.class]), $()); const r = []; for (let i = 0; i < a.count; i++) r.push(ObjC.unwrap(a.objectAtIndex(i).path)); JSON.stringify({ tipe: u, file: r })`, '-l', 'JavaScript');
 (async () => {
@@ -26,5 +26,9 @@ const papan = () => osa(`ObjC.import('AppKit'); const p = $.NSPasteboard.general
   await p.dblclick('.kartu .buka[data-p="A/halo & é.txt"]'); await tidur(8000);
   const d = osa('tell application "TextEdit" to get path of every document'); hasil(d.normalize().includes('halo & é.txt'.normalize()), 'klik dua kali, dokumen TextEdit: ' + d + ' | layar: ' + await p.evaluate(() => document.querySelector('#kabar,.kabar,[role=alert]')?.textContent || ''));
   hasil(true, 'buka langsung: ' + JSON.stringify(await p.evaluate(() => window.aksesDesktop.buka('A/halo & é.txt'))));
+  const layar = () => p.evaluate(() => document.body.innerText.slice(-250));
+  await p.dblclick('.kartu .buka[data-p="A/besar.mov"]'); await tidur(12000);
+  let qt = ''; try { qt = execFileSync('/usr/bin/pgrep', ['-fl', 'QuickTime Player']).toString().trim(); } catch { } hasil(!!qt, 'klik dua kali video, QuickTime: ' + qt + ' | layar: ' + await layar());
+  await p.dblclick('.kartu .buka[data-p="A/proyek.prproj"]'); await tidur(5000); console.log('::notice::prproj tanpa Premiere, layar: ' + (await layar()).replace(/\s+/g, ' '));
   await a.close().catch(() => { }); s.kill(); process.exit(gagal ? 1 : 0);
 })().catch(e => { hasil(false, e.message.split('\n').slice(0, 3).join(' ')); s.kill(); process.exit(1); });

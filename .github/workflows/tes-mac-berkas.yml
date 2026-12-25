@@ -13,7 +13,7 @@ jobs:
         include:
           - { sumber: rilis }
           - { sumber: kode }
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
@@ -21,7 +21,7 @@ jobs:
         with: { node-version: 22 }
       - run: npm i --no-save playwright-core@1.66.1
       - if: matrix.sumber == 'rilis'
-        run: curl -fsSL -o a.zip "https://github.com/${{ github.repository }}/releases/download/linux-v1.2.0/Akses-NAS-Mac-AppleSilicon.zip" && ditto -xk a.zip /Applications
+        run: curl -fsSL -o a.zip "https://github.com/${{ github.repository }}/releases/download/linux-v1.2.0/Akses-NAS-Mac-Intel.zip" && ditto -xk a.zip /Applications
       - if: matrix.sumber == 'kode'
-        run: cd desktop && npm ci && npx electron-builder --mac dir --arm64 --publish never && ditto "hasil/mac-arm64/Akses NAS.app" "/Applications/Akses NAS.app"
+        run: cd desktop && npm ci && npx electron-builder --mac dir --x64 --publish never && ditto "hasil/mac/Akses NAS.app" "/Applications/Akses NAS.app"
       - run: node tes/mac-berkas.js "/Applications/Akses NAS.app/Contents/MacOS/Akses NAS"
