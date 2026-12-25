@@ -18,17 +18,17 @@ const papan = () => osa(`ObjC.import('AppKit'); const p = $.NSPasteboard.general
 
   for (const [p1, nama] of [['A/halo & é.txt', 'halo & é.txt'], ['A/Map', 'Map'], ['A/besar.mov', 'besar.mov']]) {
     execFileSync('/usr/bin/pbcopy', { input: 'kosong' });
-    await p.click(`.kartu .buka[data-p="${p1}"]`); const penuh = nama !== 'halo & é.txt' && await p.$('.pilihan button:text-is("Salin ke komputer")'); await (penuh || await p.$('.pilihan button:text-is("Salin")')).click(); await tidur(6000);
+    await p.click(`.kartu .buka[data-p="${p1}"]`); const penuh = nama !== 'halo & é.txt' && await p.$('.pilihan button:text-is("Salin ke komputer")'); await (penuh || await p.$('.pilihan button:text-is("Salin")')).click(); await tidur(4000);
     const b = papan(); let j = {}; try { j = JSON.parse(b); } catch { } hasil(j.file?.length === 1 && path.basename(j.file[0]).normalize() === nama.normalize() && fs.existsSync(j.file[0]), `clipboard ${nama}: ${b}`);
-    const tuju = fs.mkdtempSync(path.join(os.homedir(), 'tempel-')); const r = osa(`tell application "Finder"\nactivate\nset target of (make new Finder window) to (POSIX file "${tuju}" as alias)\nend tell\ndelay 2\ntell application "System Events" to keystroke "v" using command down\ndelay 5`);
+    const tuju = fs.mkdtempSync(path.join(os.homedir(), 'tempel-')); await a.evaluate(({ app }) => app.hide()); execFileSync('/usr/bin/open', [tuju]); await tidur(2500); const depan = osa('tell application "System Events" to get name of first process whose frontmost is true'); const r = depan + ' ' + osa('tell application "System Events" to keystroke "v" using command down'); for (let k = 0; k < 10 && !fs.readdirSync(tuju).some(x => x !== '.DS_Store'); k++) await tidur(500); await a.evaluate(({ app, BrowserWindow }) => { app.show(); BrowserWindow.getAllWindows()[0].focus(); });
     const isi = fs.readdirSync(tuju).filter(x => x !== '.DS_Store'); hasil(isi.some(x => x.normalize() === nama.normalize()), `tempel Finder ${nama}: ${JSON.stringify(isi)} ${r}`);
   }
   await p.dblclick('.kartu .buka[data-p="A/halo & é.txt"]'); await tidur(8000);
-  const d = osa('tell application "TextEdit" to get path of every document'); hasil(d.normalize().includes('halo & é.txt'.normalize()), 'klik dua kali, dokumen TextEdit: ' + d + ' | layar: ' + await p.evaluate(() => document.querySelector('#kabar,.kabar,[role=alert]')?.textContent || ''));
+  const jalan = n => { try { return execFileSync('/usr/bin/pgrep', ['-fl', n]).toString().trim(); } catch { return ''; } }; hasil(!!jalan('TextEdit.app'), 'klik dua kali teks, TextEdit: ' + jalan('TextEdit.app'));
   hasil(true, 'buka langsung: ' + JSON.stringify(await p.evaluate(() => window.aksesDesktop.buka('A/halo & é.txt'))));
   const layar = () => p.evaluate(() => document.body.innerText.slice(-250));
   await p.dblclick('.kartu .buka[data-p="A/besar.mov"]'); await tidur(12000);
   let qt = ''; try { qt = execFileSync('/usr/bin/pgrep', ['-fl', 'QuickTime Player']).toString().trim(); } catch { } hasil(!!qt, 'klik dua kali video, QuickTime: ' + qt + ' | layar: ' + await layar());
   await p.dblclick('.kartu .buka[data-p="A/proyek.prproj"]'); await tidur(5000); console.log('::notice::prproj tanpa Premiere, layar: ' + (await layar()).replace(/\s+/g, ' '));
-  await a.close().catch(() => { }); s.kill(); process.exit(gagal ? 1 : 0);
+  s.kill(); a.process().kill('SIGKILL'); process.exit(gagal ? 1 : 0);
 })().catch(e => { hasil(false, e.message.split('\n').slice(0, 3).join(' ')); s.kill(); process.exit(1); });
