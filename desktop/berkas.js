@@ -1,11 +1,11 @@
 // Buka file NAS di program bawaan komputer, simpan balik kalau diubah, dan salin file ke clipboard komputer.
 // Kalau drive NAS sudah terpasang (di rumah), file dibuka langsung dari drive tanpa download.
-const { app, session, shell } = require('electron'), fs = require('fs'), fsp = fs.promises, path = require('path'), crypto = require('crypto'), { execFile } = require('child_process'), { promisify } = require('util'), { pipeline } = require('stream/promises'), { Readable, Transform } = require('stream');
+const { app, session, shell, powerSaveBlocker } = require('electron'), fs = require('fs'), fsp = fs.promises, path = require('path'), crypto = require('crypto'), { execFile } = require('child_process'), { promisify } = require('util'), ambilFile = require('./unduh.js');
 const lari = promisify(execFile), WIN = process.platform === 'win32';
 // Program/skrip tidak pernah dijalankan otomatis, cuma ditunjukkan di folder.
 const BAHAYA = /\.(exe|com|bat|cmd|ps1|psm1|vbs|vbe|js|jse|wsf|wsh|hta|msi|msp|scr|pif|cpl|lnk|url|reg|jar|chm|scf|application|appref-ms|app|command|tool|sh|zsh|bash|terminal|workflow|scpt|applescript|pkg|mpkg|dmg|iso|img|vhdx?|webloc|fileloc|inetloc|settingcontent-ms|library-ms|search-ms|py|pyw|pyz|jnlp|rdp|appinstaller|msix|xll|ade|adp|desktop)$/i;
 module.exports = (ASAL, kabar) => {
-  const DIR = path.join(app.getPath('userData'), 'berkas');
+  const DIR = path.join(app.getPath('userData'), 'berkas'), TEMP = path.join(app.getPath('temp'), 'Akses NAS');
   const ambil = async (p, o = {}) => { const r = await session.defaultSession.fetch(ASAL + p, { ...o, credentials: 'include', headers: { 'X-Akses': '1', ...o.headers } }); if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'NAS tidak menjawab.'); return r; };
   const api = async (p, isi) => (await ambil('/api/' + p, isi ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(isi) } : {})).json(), qs = encodeURIComponent;
 
@@ -26,10 +26,14 @@ module.exports = (ASAL, kabar) => {
   }
 
   /* ---- download ---- */
-  async function unduh(p, tuju, maju) {
-    const r = await ambil('/unduh?p=' + qs(p)), t = tuju + '.sebagian'; await fsp.mkdir(path.dirname(tuju), { recursive: true });
-    try { await pipeline(Readable.fromWeb(r.body), new Transform({ transform(c, _, ok) { maju(c.length); ok(null, c); } }), fs.createWriteStream(t)); await fsp.rename(t, tuju); } catch (e) { await fsp.rm(t, { force: true }); throw e; }
+  // Pakai fetch bawaan Node, bukan Chromium: Chromium menyatukan semua permintaan ke satu sambungan, jadi tidak lebih cepat.
+  const lagi = new Set();
+  async function unduh(p, tuju, info, maju, jalur) {
+    if (lagi.has(tuju)) throw new Error('File ini masih disalin, tunggu sebentar.'); lagi.add(tuju);
+    const u = ASAL + '/unduh?p=' + qs(p), awas = powerSaveBlocker.start('prevent-app-suspension');
+    try { await ambilFile(async (h, signal) => { const [k] = await session.defaultSession.cookies.get({ url: ASAL, name: 'nas' }); return fetch(u, { headers: { ...h, 'X-Akses': '1', Cookie: 'nas=' + (k?.value || '') }, signal, redirect: 'error' }); }, tuju, info, maju, { jalur }); } finally { powerSaveBlocker.stop(awas); lagi.delete(tuju); }
   }
+  const terpakai = async f => { for (const x of [f, f + '.sebagian']) { const st = await fsp.stat(x).catch(() => null); if (st) return Math.min(st.size, (st.blocks || 0) * 512); } return 0; };
   const hitung = (teks, total) => { let n = 0, w = 0; return c => { n += c; if (Date.now() - w > 200) { w = Date.now(); kabar({ jenis: 'maju', teks, sudah: n, total }); } }; };
   const namaAman = n => { const x = n.replace(/[\\/:*?"<>|\x00-\x1f]/g, '_').replace(/[. ]+$/, '_'); return /^(con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(x) ? '_' + x : x; };
 
@@ -56,7 +60,8 @@ module.exports = (ASAL, kabar) => {
   setInterval(async () => { for (const r of jaga.values()) { if (r.jalan || r.coba > Date.now()) continue; const st = await fsp.stat(r.file).catch(() => null); if (!st) continue; const s = st.size + ':' + st.mtimeMs, beda = Math.abs(st.mtimeMs - r.lokalW) >= 1 || st.size !== r.lokalU; if (beda && r.lalu === s) simpanBalik(r); r.lalu = s; } }, 2000);
   const berubah = async r => { const st = await fsp.stat(r.file).catch(() => null); return !!st && (Math.abs(st.mtimeMs - r.lokalW) >= 1 || st.size !== r.lokalU); };
   // Perubahan yang belum sempat tersimpan sebelum aplikasi ditutup dilanjutkan; salinan lama yang tidak berubah dibersihkan setelah 14 hari.
-  async function lanjutkan() { for (const n of await fsp.readdir(DIR).catch(() => [])) try { const d = path.join(DIR, n), c = JSON.parse(await fsp.readFile(rekam(d), 'utf8')), r = { ...c, file: path.join(d, path.basename(c.file)) }; if (await berubah(r)) awasi(r); else if (Date.now() - c.dibuka > 14 * 864e5) await fsp.rm(d, { recursive: true, force: true }); } catch { } }
+  async function lanjutkan() { for (const n of await fsp.readdir(TEMP).catch(() => [])) { const d = path.join(TEMP, n), st = await fsp.stat(d).catch(() => null); if (st && Date.now() - st.mtimeMs > 3 * 864e5) await fsp.rm(d, { recursive: true, force: true }).catch(() => { }); }
+    for (const n of await fsp.readdir(DIR).catch(() => [])) try { const d = path.join(DIR, n), c = JSON.parse(await fsp.readFile(rekam(d), 'utf8')), r = { ...c, file: path.join(d, path.basename(c.file)) }; if (await berubah(r)) awasi(r); else if (Date.now() - c.dibuka > 14 * 864e5) await fsp.rm(d, { recursive: true, force: true }); } catch { } }
 
   async function buka(p) {
     const i = await api('lokal?p=' + qs(p)); if (i.dir) return; let f = await lokal(i), sementara = false;
@@ -64,7 +69,7 @@ module.exports = (ASAL, kabar) => {
       sementara = true; const d = path.join(DIR, crypto.createHash('sha256').update(p).digest('hex').slice(0, 16)); f = path.join(d, namaAman(i.nama)); let r = jaga.get(f) || await fsp.readFile(rekam(d), 'utf8').then(x => ({ ...JSON.parse(x), file: f }), () => null);
       if (!r || !fs.existsSync(f) || (r.w !== i.w || r.ukuran !== i.ukuran) && !await berubah(r)) {
         const s = await fsp.statfs(app.getPath('userData')); if (i.ukuran > s.bavail * s.bsize - 5e8) throw new Error('Ruang di komputer ini tidak cukup buat membuka file itu.');
-        jaga.delete(f); await unduh(p, f, hitung('Membuka ' + i.nama, i.ukuran)); const st = await fsp.stat(f); r = { p, w: i.w, ukuran: i.ukuran, file: f, lokalW: st.mtimeMs, lokalU: st.size };
+        jaga.delete(f); await unduh(p, f, i, hitung('Membuka ' + i.nama, i.ukuran)); const st = await fsp.stat(f); r = { p, w: i.w, ukuran: i.ukuran, file: f, lokalW: st.mtimeMs, lokalU: st.size };
       }
       await catat(r); if (i.edit) awasi(r);
     }
@@ -77,10 +82,13 @@ module.exports = (ASAL, kabar) => {
     if (!daftar.length || daftar.length > 200) throw new Error('Pilih 1 sampai 200 item.'); const info = []; for (const p of daftar) { const i = await api('lokal?p=' + qs(p)); info.push({ p, i, f: await lokal(i) }); }
     const perlu = info.filter(x => !x.f); if (otomatis && (perlu.some(x => x.i.dir) || perlu.reduce((n, x) => n + x.i.ukuran, 0) > 5e7)) return { lewat: true };
     if (perlu.length) {
-      const d = path.join(app.getPath('temp'), 'Akses NAS', crypto.randomUUID()), kerja = [];
-      const telusur = async (p, t) => { await fsp.mkdir(t, { recursive: true }); for (const x of (await api('isi?p=' + qs(p))).isi) { const q = p + '/' + x.nama, g = path.join(t, namaAman(x.nama)); if (x.dir) await telusur(q, g); else kerja.push([q, g, x.ukuran]); } };
-      for (const x of perlu) { x.f = path.join(d, namaAman(x.i.nama)); if (x.i.dir) await telusur(x.p, x.f); else kerja.push([x.p, x.f, x.i.ukuran]); }
-      const total = kerja.reduce((n, k) => n + k[2], 0), s = await fsp.statfs(app.getPath('temp')); if (total > s.bavail * s.bsize - 5e8) throw new Error('Ruang di komputer ini tidak cukup.'); const maju = hitung('Menyalin ke komputer', total); for (const [q, g] of kerja) await unduh(q, g, maju);
+      const d = path.join(TEMP, crypto.createHash('sha256').update(JSON.stringify(perlu.map(x => x.p))).digest('hex').slice(0, 16)), kerja = [];
+      const telusur = async (p, t) => { await fsp.mkdir(t, { recursive: true }); for (const x of (await api('isi?p=' + qs(p))).isi) { const q = p + '/' + x.nama, g = path.join(t, namaAman(x.nama)); if (x.dir) await telusur(q, g); else kerja.push([q, g, x]); } };
+      for (const x of perlu) { x.f = path.join(d, namaAman(x.i.nama)); if (x.i.dir) await telusur(x.p, x.f); else kerja.push([x.p, x.f, x.i]); }
+      const total = kerja.reduce((n, k) => n + k[2].ukuran, 0), st = await fsp.statfs(app.getPath('temp')); let ada = 0; for (const k of kerja) ada += await terpakai(k[1]);
+      if (total - ada > st.bavail * st.bsize - 5e8) throw new Error('Ruang di komputer ini tidak cukup.'); await fsp.mkdir(d, { recursive: true }); await fsp.utimes(d, new Date(), new Date());
+      // File kecil dikerjakan 6 sekaligus, file besar satu per satu dengan banyak sambungan.
+      const maju = hitung('Menyalin ke komputer', total), kecil = kerja.filter(k => k[2].ukuran < 16e6); await Promise.all(Array.from({ length: 6 }, async () => { while (kecil.length) { const [q, g, x] = kecil.shift(); await unduh(q, g, x, maju, 2); } })); for (const [q, g, x] of kerja) if (x.ukuran >= 16e6) await unduh(q, g, x, maju);
     }
     const f = info.map(x => x.f);
     if (WIN) await lari('powershell.exe', ['-NoProfile', '-NonInteractive', '-Sta', '-Command', 'Set-Clipboard -LiteralPath (ConvertFrom-Json $env:AKSES_SALIN)'], { env: { ...process.env, AKSES_SALIN: JSON.stringify(f).replace(/[\u0080-\uffff]/g, c => '\\u' + c.charCodeAt(0).toString(16).padStart(4, '0')) }, windowsHide: true, timeout: 15000 });

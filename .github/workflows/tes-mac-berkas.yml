@@ -11,7 +11,6 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { sumber: rilis }
           - { sumber: kode }
     runs-on: macos-15-intel
     timeout-minutes: 8
@@ -25,3 +24,13 @@ jobs:
       - if: matrix.sumber == 'kode'
         run: cd desktop && npm ci && npx electron-builder --mac dir --x64 --publish never && ditto "hasil/mac/Akses NAS.app" "/Applications/Akses NAS.app"
       - run: node tes/mac-berkas.js "/Applications/Akses NAS.app/Contents/MacOS/Akses NAS"
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 8
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: npm i --no-save playwright-core@1.66.1 && cd desktop && npm ci
+      - run: node tes/unduh.js && node tes/win-berkas.js desktop
